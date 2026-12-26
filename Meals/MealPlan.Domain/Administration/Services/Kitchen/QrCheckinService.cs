@@ -35,7 +35,7 @@ public class QrCheckinService : IQrCheckinService
 
         if (order is null)
         {
-            await LogScanAsync(null, scannedByUserId, "Invalid", now);
+            await LogScanAsync(null, scannedByUserId, "INVALID", now);
             return ApiResponse<QrCheckinResponse>.Fail("Invalid QR Code or Order Code.");
         }
 
@@ -43,19 +43,19 @@ public class QrCheckinService : IQrCheckinService
             return ApiResponse<QrCheckinResponse>.Fail("A skipped meal cannot be collected.");
         if (order.OrderStatus == "CANCELLED")
         {
-            await LogScanAsync(order.OrderId, scannedByUserId, "CANCELLED", now);
+            await LogScanAsync(order.OrderId, scannedByUserId, "CANCELLED_BLOCKED", now);
             return ApiResponse<QrCheckinResponse>.Fail("Order has been cancelled.");
         }
 
         if (order.OrderStatus == "PICKED_UP")
         {
-            await LogScanAsync(order.OrderId, scannedByUserId, "Duplicate", now);
+            await LogScanAsync(order.OrderId, scannedByUserId, "DUPLICATE", now);
             return ApiResponse<QrCheckinResponse>.Fail("Duplicate scan: Order has already been picked up.");
         }
 
         if (order.User.Role == UserRoles.External && order.PaymentStatus != "PAID")
         {
-            await LogScanAsync(order.OrderId, scannedByUserId, "PaymentRequired", now);
+            await LogScanAsync(order.OrderId, scannedByUserId, "UNPAID_BLOCKED", now);
             return ApiResponse<QrCheckinResponse>.Ok(
                 ToResponse(order, requiresPayment: true, scannedByUserId, now),
                 "Payment required (Cash or KPay) before pickup.");
@@ -63,7 +63,7 @@ public class QrCheckinService : IQrCheckinService
 
         order.OrderStatus = "PICKED_UP";
         order.UpdatedAt = now;
-        await LogScanAsync(order.OrderId, scannedByUserId, "PICKED_UP", now);
+        await LogScanAsync(order.OrderId, scannedByUserId, "SUCCESS", now);
 
         return ApiResponse<QrCheckinResponse>.Ok(
             ToResponse(order, requiresPayment: false, scannedByUserId, now),

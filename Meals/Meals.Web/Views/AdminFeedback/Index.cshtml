@@ -1,0 +1,128 @@
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Customer Feedback";
+}
+
+<section class="view-section space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-900">Customer Feedback</h1>
+        </div>
+    </div>
+
+    <div id="feedback-kpis" class="grid grid-cols-2 sm:grid-cols-4 gap-4"></div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button type="button" data-fb-meal="All" class="fb-meal-tab px-3.5 py-1.5 rounded-lg bg-[#1f242b] text-white font-semibold">All Meals</button>
+            <button type="button" data-fb-meal="Breakfast" class="fb-meal-tab px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold">Breakfast</button>
+            <button type="button" data-fb-meal="Lunch" class="fb-meal-tab px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold">Lunch</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <select id="fb-rating-filter" class="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold outline-none">
+                <option value="All">All Ratings</option>
+                <option value="5">5 Stars</option>
+                <option value="4">4 Stars</option>
+                <option value="3">3 Stars</option>
+                <option value="low">&le; 2 Stars</option>
+            </select>
+            <input id="fb-search" type="search" placeholder="Search customer, dish or comment..." class="w-60 px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30" />
+        </div>
+    </div>
+
+    <div id="feedback-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+</section>
+
+@section Scripts {
+<script>
+    const FB_KEY = 'smart_canteen_feedback_v1';
+    let fbMealFilter = 'All';
+
+    let feedbacks = [
+        { id: 'FB-1', orderId: 'ORD-1001', customerName: 'Aye Aye', customerType: 'External', mealType: 'Lunch', dishName: 'ကြက်သားဟင်း', rating: 5, comment: 'အရသာအရမ်းကောင်းတယ်၊ ဆီမများဘဲ ဟင်းနံ့လည်းမွှေးတယ်။', createdAt: '12/27/2026 12:40 PM', resolved: false },
+        { id: 'FB-2', orderId: 'ORD-1003', customerName: 'Ko Zaw', customerType: 'Employee', mealType: 'Lunch', dishName: 'ကြက်သားဟင်း', rating: 4, comment: 'ပူပူနွေးနွေးရလို့ အဆင်ပြေပါတယ်။ ငရုတ်သီးအစပ်နည်းနည်းပိုထည့်ရင် ပိုကောင်းမယ်။', createdAt: '12/27/2026 12:25 PM', resolved: false },
+        { id: 'FB-3', orderId: 'ORD-1002', customerName: 'Mee Mee', customerType: 'Employee', mealType: 'Breakfast', dishName: 'ပဲဟင်း / Substitute', rating: 2, comment: 'မနက်စာအတွက် ဆားနည်းနည်းပိုနေသလို ခံစားရတယ်။', createdAt: '12/27/2026 09:10 AM', resolved: false }
+    ];
+
+    try {
+        const saved = JSON.parse(localStorage.getItem(FB_KEY) || 'null');
+        if (Array.isArray(saved) && saved.length) feedbacks = saved;
+    } catch (_) {}
+
+    const saveFb = () => { try { localStorage.setItem(FB_KEY, JSON.stringify(feedbacks)); } catch (_) {} };
+
+    function starsHtml(rating) {
+        const n = Math.max(0, Math.min(5, Number(rating || 0)));
+        return `<span class="text-amber-500 font-bold tracking-tight">${'★'.repeat(n)}<span class="text-slate-300">${'★'.repeat(5 - n)}</span></span> <span class="text-xs font-bold text-slate-700">${n}.0</span>`;
+    }
+
+    function renderFeedbacks() {
+        const total = feedbacks.length;
+        const avg = total ? (feedbacks.reduce((s, x) => s + Number(x.rating || 0), 0) / total) : 0;
+        const pos = feedbacks.filter(x => Number(x.rating || 0) >= 4).length;
+        const low = feedbacks.filter(x => Number(x.rating || 0) <= 2).length;
+
+        $('#feedback-kpis').html([
+            ['Total Feedbacks', total, 'text-slate-900'],
+            ['Average Rating', `${avg.toFixed(1)} / 5`, 'text-amber-600'],
+            ['Positive (4★+)', pos, 'text-emerald-700'],
+            ['Needs Attention (≤2★)', low, 'text-rose-600']
+        ].map(([l, v, c]) => `<div class="bg-white rounded-xl border border-slate-200/80 shadow-sm p-4"><div class="text-[11px] font-semibold text-slate-500">${l}</div><div class="text-xl font-extrabold mt-1 ${c}">${v}</div></div>`).join(''));
+
+        const ratingSel = $('#fb-rating-filter').val() || 'All';
+        const q = ($('#fb-search').val() || '').trim().toLowerCase();
+
+        const filtered = feedbacks.filter(x => {
+            if (fbMealFilter !== 'All' && x.mealType !== fbMealFilter) return false;
+            if (ratingSel === 'low' && Number(x.rating || 0) > 2) return false;
+            if (ratingSel !== 'All' && ratingSel !== 'low' && Number(x.rating || 0) !== Number(ratingSel)) return false;
+            if (q) {
+                const hay = `${x.customerName} ${x.customerType} ${x.orderId || ''} ${x.dishName} ${x.comment} ${x.mealType}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+
+        $('#feedback-list').html(filtered.map(x => `
+            <article class="bg-white rounded-xl border border-slate-200/80 shadow-sm p-5 space-y-3">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="text-sm font-bold text-slate-900">${x.customerName}</h3>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${x.customerType === 'External' ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-700'}">${x.customerType || 'Employee'}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">${x.mealType || 'Lunch'}</span>
+                        </div>
+                        <div class="text-[11px] text-slate-500 mt-1 mm-text">Dish: <b class="text-slate-800">${x.dishName}</b> ${x.orderId ? `&bull; Order: <b>${x.orderId}</b>` : ''}</div>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <div>${starsHtml(x.rating)}</div>
+                        <div class="text-[10px] text-slate-400 mt-0.5">${x.createdAt || ''}</div>
+                    </div>
+                </div>
+                <p class="text-xs text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100 mm-text">${x.comment}</p>
+                <div class="flex items-center justify-between pt-1">
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${x.resolved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${x.resolved ? 'Resolved' : 'Pending Review'}</span>
+                    <button type="button" data-toggle-fb="${x.id}" class="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">${x.resolved ? 'Reopen' : 'Mark Resolved'}</button>
+                </div>
+            </article>
+        `).join('') || `<div class="col-span-full bg-white rounded-xl border p-8 text-center text-sm text-slate-500">No feedback matches your filter.</div>`);
+    }
+
+    $(function () {
+        renderFeedbacks();
+        $('.fb-meal-tab').on('click', function () {
+            fbMealFilter = $(this).data('fb-meal');
+            $('.fb-meal-tab').removeClass('bg-[#1f242b] text-white').addClass('bg-white border border-slate-200 text-slate-700');
+            $(this).addClass('bg-[#1f242b] text-white').removeClass('bg-white border border-slate-200 text-slate-700');
+            renderFeedbacks();
+        });
+        $('#fb-rating-filter, #fb-search').on('input change', renderFeedbacks);
+        $(document).on('click', '[data-toggle-fb]', function () {
+            const fb = feedbacks.find(x => x.id === $(this).data('toggle-fb'));
+            if (!fb) return;
+            fb.resolved = !fb.resolved; saveFb(); renderFeedbacks();
+            toast(fb.resolved ? 'Feedback marked as resolved.' : 'Feedback reopened.');
+        });
+    });
+</script>
+}

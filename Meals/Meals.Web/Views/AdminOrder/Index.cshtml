@@ -1,0 +1,256 @@
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Customer Orders";
+}
+
+<section class="view-section space-y-5">
+    <div class="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Customer Orders</h1>
+        </div>
+
+        <div class="inline-flex bg-slate-100 p-1 rounded-xl gap-1 text-xs">
+            <button type="button" data-order-part="emp" class="order-part-tab px-3.5 py-2 rounded-lg bg-[#1f242b] text-white font-semibold">Employee No-Show</button>
+            <button type="button" data-order-part="ext" class="order-part-tab px-3.5 py-2 rounded-lg text-slate-700 hover:bg-white font-semibold">External Sales</button>
+        </div>
+    </div>
+
+    <div id="orders-view-panel" class="space-y-5"></div>
+</section>
+
+<!-- Modal -->
+<div id="order-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-lg shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+        <div class="px-5 py-4 border-b flex items-center justify-between">
+            <h3 id="order-modal-title" class="font-bold text-sm">Modal</h3>
+            <button id="close-order-modal" type="button" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+        </div>
+        <form id="order-modal-form" class="p-5 space-y-3 overflow-y-auto"></form>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    const ORDERS_KEY = 'smart_canteen_orders_v1';
+    let orderPart = 'emp';
+    let empMealFilter = 'Lunch';
+    const fmtMMK = n => `${Number(n || 0).toLocaleString()} MMK`;
+    const hoursAgoIso = h => new Date(Date.now() - h * 3600 * 1000).toISOString();
+
+    let orderState = {
+        externalSalesLimit: 20,
+        externalSoldToday: 6,
+        externalApprovals: {},
+        orders: [
+            { id: 'ORD-2001', employeeId: 'EMP-12', customerName: 'Mg Mg (EMP-12)', customerType: 'Employee', mealType: 'Lunch', pickupStatus: 'PENDING', pickupDeadline: hoursAgoIso(2), scannedAt: '', items: [{ name: 'ကြက်သားဟင်း', qty: 2, unitPrice: 6500 }], totalMMK: 13000 },
+            { id: 'ORD-2002', employeeId: 'EMP-34', customerName: 'Hnin Wai (EMP-34)', customerType: 'Employee', mealType: 'Lunch', pickupStatus: 'PENDING', pickupDeadline: hoursAgoIso(1.5), scannedAt: '', items: [{ name: 'ပုစွန်ချဉ်စပ်', qty: 1, unitPrice: 6500 }], totalMMK: 6500 },
+            { id: 'ORD-2003', employeeId: 'EMP-55', customerName: 'Kyaw Zin (EMP-55)', customerType: 'Employee', mealType: 'Breakfast', pickupStatus: 'PENDING', pickupDeadline: hoursAgoIso(3), scannedAt: '', items: [{ name: 'မုန့်ဟင်းခါး', qty: 2, unitPrice: 6500 }], totalMMK: 13000 }
+        ]
+    };
+
+    try {
+        const saved = JSON.parse(localStorage.getItem(ORDERS_KEY) || 'null');
+        if (saved && Array.isArray(saved.orders)) orderState = Object.assign(orderState, saved);
+    } catch (_) {}
+
+    const saveOrders = () => { try { localStorage.setItem(ORDERS_KEY, JSON.stringify(orderState)); } catch (_) {} };
+
+    function isEmployeeNoShowExpiredOrder(o, nowMs = Date.now()) {
+        if (o.customerType !== 'Employee') return false;
+        if (o.pickupStatus === 'PICKED_UP' || String(o.scannedAt || '').trim() !== '') return false;
+        if (!o.pickupDeadline) return false;
+        const deadlineMs = Date.parse(o.pickupDeadline);
+        return !Number.isNaN(deadlineMs) && nowMs > deadlineMs;
+    }
+
+    function formatDeadlineLabel(isoStr) {
+        if (!isoStr) return '-';
+        const d = new Date(isoStr);
+        return Number.isNaN(d.getTime()) ? isoStr : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function parseEmployeeIdAndName(order) {
+        const rawName = String(order.customerName || '').trim();
+        const match = rawName.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+        return {
+            id: String(order.employeeId || (match ? match[2] : '') || '-').trim(),
+            name: String(match ? match[1] : rawName || '-').trim()
+        };
+    }
+
+    function buildExternalSaleRows(empNoShowOrders) {
+        const grouped = new Map();
+        empNoShowOrders.forEach(o => {
+            const deadlineLabel = formatDeadlineLabel(o.pickupDeadline);
+            (o.items || []).forEach(item => {
+                const key = `${item.name}__${o.mealType || 'Lunch'}`;
+                if (!grouped.has(key)) {
+                    const approval = orderState.externalApprovals?.[key] || null;
+                    grouped.set(key, {
+                        key, foodName: item.name, meal: o.mealType || 'Lunch', deadlineLabel,
+                        unitPrice: Number(item.unitPrice || 6500), noShowQty: 0, orderIds: [],
+                        saleStatus: approval?.status || 'PENDING_APPROVAL'
+                    });
+                }
+                const g = grouped.get(key);
+                g.noShowQty += Math.max(0, Number(item.qty || 0));
+                if (!g.orderIds.includes(o.id)) g.orderIds.push(o.id);
+            });
+        });
+        return [...grouped.values()];
+    }
+
+    function renderOrders() {
+        const nowMs = Date.now();
+        const empNoShowOrders = orderState.orders.filter(o => isEmployeeNoShowExpiredOrder(o, nowMs));
+        const filteredEmpOrders = empNoShowOrders.filter(o => (o.mealType || 'Lunch').toLowerCase() === empMealFilter.toLowerCase());
+
+        const limit = Number(orderState.externalSalesLimit ?? 20);
+        const soldToday = Number(orderState.externalSoldToday ?? 6);
+        const quotaLeft = Math.max(0, limit - soldToday);
+        const extRows = buildExternalSaleRows(empNoShowOrders);
+        const totalNoShowMeals = extRows.reduce((s, r) => s + r.noShowQty, 0);
+        const availableMeals = Math.min(totalNoShowMeals, quotaLeft);
+
+        const brkCls = empMealFilter === 'Breakfast' ? 'bg-[#0f766e] text-white font-bold shadow-sm' : 'text-slate-600 hover:text-slate-900 font-semibold';
+        const lncCls = empMealFilter === 'Lunch' ? 'bg-[#0f766e] text-white font-bold shadow-sm' : 'text-slate-600 hover:text-slate-900 font-semibold';
+
+        const empSectionHtml = `
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                <div class="p-6 space-y-4">
+                    <div class="flex flex-wrap items-center justify-end gap-3">
+                        <div class="inline-flex items-center bg-[#f1f5f9] p-1 rounded-xl gap-1 text-xs">
+                            <button type="button" data-emp-meal="Breakfast" class="emp-meal-tab px-4 py-1.5 rounded-lg transition ${brkCls}">Breakfast</button>
+                            <button type="button" data-emp-meal="Lunch" class="emp-meal-tab px-4 py-1.5 rounded-lg transition ${lncCls}">Lunch</button>
+                        </div>
+                    </div>
+                    <div class="rounded-xl border border-amber-200/80 overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-amber-50/70 text-amber-950 uppercase border-b">
+                                <tr>
+                                    <th class="px-4 py-3">Order ID</th>
+                                    <th class="px-4 py-3">Employee ID</th>
+                                    <th class="px-4 py-3">Employee Name</th>
+                                    <th class="px-4 py-3">Meal</th>
+                                    <th class="px-4 py-3">Pickup Deadline</th>
+                                    <th class="px-4 py-3">Items</th>
+                                    <th class="px-4 py-3 text-right">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                ${filteredEmpOrders.length ? filteredEmpOrders.map(o => {
+                                    const emp = parseEmployeeIdAndName(o);
+                                    return `
+                                        <tr class="hover:bg-slate-50/70">
+                                            <td class="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">${o.id}</td>
+                                            <td class="px-4 py-3 font-semibold text-slate-700 whitespace-nowrap">${emp.id}</td>
+                                            <td class="px-4 py-3 font-semibold text-slate-800 whitespace-nowrap mm-text">${emp.name}</td>
+                                            <td class="px-4 py-3 text-slate-600">${o.mealType}</td>
+                                            <td class="px-4 py-3 text-rose-700 font-medium whitespace-nowrap">${formatDeadlineLabel(o.pickupDeadline)}</td>
+                                            <td class="px-4 py-3 text-slate-700 mm-text">${(o.items || []).map(i => `${i.name} × ${i.qty}`).join(', ')}</td>
+                                            <td class="px-4 py-3 text-right font-bold text-slate-900 whitespace-nowrap">${fmtMMK(o.totalMMK)}</td>
+                                        </tr>
+                                    `;
+                                }).join('') : `<tr><td colspan="7" class="px-4 py-6 text-center text-slate-500 mm-text">သတ်မှတ်ချိန်ကျော်ပြီး လာမယူသေးသော ${empMealFilter} Employee မရှိပါ။</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        const extSectionHtml = `
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                <div class="p-6 space-y-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <h3 class="text-base font-bold text-slate-900">No-Show / Unscanned Expired Meals for External Sales</h3>
+                        </div>
+                        <span class="px-3 py-1 rounded-full ${quotaLeft <= 0 ? 'bg-rose-50 border border-rose-200 text-rose-700' : 'bg-teal-50 border border-teal-200 text-teal-800'} text-xs font-bold">${quotaLeft <= 0 ? 'Limit Reached (0 Available)' : `${availableMeals} Available Meals`}</span>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+                            <div class="text-xs font-semibold text-slate-500">External Sales Limit</div>
+                            <div class="text-2xl font-extrabold text-slate-900 mt-1">${limit}</div>
+                            <div class="text-[11px] text-slate-500 mt-1">Daily quota limit</div>
+                        </div>
+                        <div class="rounded-xl border border-amber-200 bg-amber-50/40 p-4">
+                            <div class="text-xs font-semibold text-amber-800">No-Show Unscanned Meals</div>
+                            <div class="text-2xl font-extrabold text-amber-700 mt-1">${totalNoShowMeals}</div>
+                            <div class="text-[11px] text-amber-700 mt-1">${empNoShowOrders.length} expired employee orders</div>
+                        </div>
+                        <div class="rounded-xl border border-teal-200 bg-teal-50/40 p-4">
+                            <div class="text-xs font-semibold text-teal-800">Remaining Quota</div>
+                            <div class="text-2xl font-extrabold text-teal-700 mt-1">${availableMeals}</div>
+                            <div class="text-[11px] text-teal-700 mt-1">Ready to sell (quota left: ${quotaLeft})</div>
+                        </div>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-slate-50 text-slate-500 uppercase border-b">
+                                <tr>
+                                    <th class="px-4 py-3">FOOD NAME</th>
+                                    <th class="px-4 py-3">MEAL</th>
+                                    <th class="px-4 py-3">ORDER ID</th>
+                                    <th class="px-4 py-3">PICKUP DEADLINE</th>
+                                    <th class="px-4 py-3 text-right">EXTERNAL PRICE</th>
+                                    <th class="px-4 py-3 text-center">AVAILABLE FOR EXTERNAL SALES</th>
+                                    <th class="px-4 py-3 text-center">STATUS</th>
+                                    <th class="px-4 py-3 text-right">ACTION</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                ${extRows.length ? extRows.map(r => {
+                                    const canSell = Math.min(r.noShowQty, quotaLeft);
+                                    const isReady = r.saleStatus === 'READY_FOR_EXTERNAL_SALE';
+                                    const statusBadge = isReady
+                                        ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] whitespace-nowrap">READY_FOR_EXTERNAL_SALE</span>'
+                                        : '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px] whitespace-nowrap">PENDING_APPROVAL</span>';
+                                    const actionHtml = !isReady
+                                        ? `<button type="button" data-approve-external="${encodeURIComponent(r.key)}" ${canSell <= 0 ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-lg bg-[#0f766e] hover:bg-[#115e59] disabled:opacity-40 text-white text-xs font-semibold">Approve / Allow Sale</button>`
+                                        : `<button type="button" data-revoke-external="${encodeURIComponent(r.key)}" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-semibold">Revoke</button>`;
+                                    return `
+                                        <tr class="hover:bg-slate-50/70">
+                                            <td class="px-4 py-3 font-semibold text-slate-900 mm-text whitespace-nowrap">${r.foodName}</td>
+                                            <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${r.meal}</td>
+                                            <td class="px-4 py-3 text-slate-700 font-semibold whitespace-nowrap">${r.orderIds.join(', ')}</td>
+                                            <td class="px-4 py-3 text-rose-700 font-medium whitespace-nowrap">${r.deadlineLabel}</td>
+                                            <td class="px-4 py-3 text-right font-bold text-teal-700 whitespace-nowrap">${fmtMMK(r.unitPrice)}</td>
+                                            <td class="px-4 py-3 text-center"><span class="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 font-bold text-[11px]">${canSell}</span></td>
+                                            <td class="px-4 py-3 text-center">${statusBadge}</td>
+                                            <td class="px-4 py-3 text-right whitespace-nowrap">${actionHtml}</td>
+                                        </tr>
+                                    `;
+                                }).join('') : `<tr><td colspan="8" class="px-4 py-6 text-center text-slate-500 mm-text">ရောင်းချရန် ကျန်ရှိသော No-Show ဟင်းပွဲ မရှိပါ။</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        $('#orders-view-panel').html(orderPart === 'ext' ? extSectionHtml : empSectionHtml);
+    }
+
+    $(function () {
+        renderOrders();
+        $('.order-part-tab').on('click', function () {
+            orderPart = $(this).data('order-part');
+            $('.order-part-tab').removeClass('bg-[#1f242b] text-white').addClass('text-slate-700 hover:bg-white');
+            $(this).addClass('bg-[#1f242b] text-white').removeClass('text-slate-700 hover:bg-white');
+            renderOrders();
+        });
+        $(document).on('click', '.emp-meal-tab', function () { empMealFilter = $(this).data('emp-meal'); renderOrders(); });
+        $(document).on('click', '[data-approve-external]', function () {
+            const key = decodeURIComponent($(this).data('approve-external'));
+            orderState.externalApprovals[key] = { status: 'READY_FOR_EXTERNAL_SALE', approvedBy: 'Admin', approvedAt: new Date().toISOString() };
+            saveOrders(); renderOrders(); toast('Approved! Status changed to READY_FOR_EXTERNAL_SALE.');
+        });
+        $(document).on('click', '[data-revoke-external]', function () {
+            const key = decodeURIComponent($(this).data('revoke-external'));
+            delete orderState.externalApprovals[key];
+            saveOrders(); renderOrders(); toast('Approval revoked.');
+        });
+    });
+</script>
+}

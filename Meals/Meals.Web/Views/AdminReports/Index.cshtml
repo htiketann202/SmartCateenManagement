@@ -1,0 +1,253 @@
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Reports Menu";
+}
+
+<section class="view-section space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-900">Reports Menu</h1>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="export-report-excel" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-sm">Export Excel</button>
+            <button type="button" id="export-report-pdf" class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold shadow-sm">Export PDF</button>
+            <div class="inline-flex bg-white border border-slate-200 p-1 rounded-xl gap-1 text-xs shadow-sm" role="tablist" aria-label="Report Menus">
+                <button type="button" data-mode="daily" class="mode-btn px-4 py-2 rounded-lg bg-teal-700 text-white font-semibold shadow-sm">Daily Report</button>
+                <button type="button" data-mode="weekly" class="mode-btn px-4 py-2 rounded-lg text-slate-600 hover:bg-slate-50 font-semibold">Weekly Report</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="report-summary-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
+
+    <div class="bg-white rounded-xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+        <div id="daily-report-view" class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="font-bold text-slate-800">Daily Report</span>
+                    <span id="report-daily-date" class="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 font-semibold">12/27/2026</span>
+                    <span id="report-sync-note" class="text-slate-500 mm-text"></span>
+                </div>
+                <div class="inline-flex bg-slate-100 p-1 rounded-lg gap-1 text-xs">
+                    <button type="button" data-report-meal="All" class="report-meal-btn px-3 py-1 rounded-md bg-slate-900 text-white font-semibold">All</button>
+                    <button type="button" data-report-meal="Breakfast" class="report-meal-btn px-3 py-1 rounded-md text-slate-600 hover:bg-white font-semibold">Breakfast</button>
+                    <button type="button" data-report-meal="Lunch" class="report-meal-btn px-3 py-1 rounded-md text-slate-600 hover:bg-white font-semibold">Lunch</button>
+                </div>
+            </div>
+            <div class="overflow-x-auto rounded-xl border border-slate-200/80">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-50 text-slate-500 uppercase border-b">
+                        <tr>
+                            <th class="px-4 py-3">Period / Dish</th>
+                            <th class="px-4 py-3 text-right">Prepared</th>
+                            <th class="px-4 py-3 text-right">Emp Pre-orders</th>
+                            <th class="px-4 py-3 text-right">Walk-in Emp</th>
+                            <th class="px-4 py-3 text-right">Emp Served</th>
+                            <th class="px-4 py-3 text-right">Skipped / No-Show</th>
+                            <th class="px-4 py-3 text-right">External Sold</th>
+                            <th class="px-4 py-3 text-right">Remaining</th>
+                            <th class="px-4 py-3 text-right">External Revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody id="daily-report-tbody" class="divide-y divide-slate-100"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="weekly-report-view" class="hidden space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 text-xs">
+                    <span class="font-bold text-slate-800">Weekly Report</span>
+                    <span id="report-week-range" class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 font-semibold">Dec 28, 2026 - Jan 1, 2027</span>
+                </div>
+                <div id="weekly-report-summary" class="text-xs text-slate-600 font-semibold"></div>
+            </div>
+            <div class="overflow-x-auto rounded-xl border border-slate-200/80">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-50 text-slate-500 uppercase border-b">
+                        <tr>
+                            <th class="px-4 py-3">Period / Day</th>
+                            <th class="px-4 py-3 text-right">Prepared</th>
+                            <th class="px-4 py-3 text-right">Emp Pre-orders</th>
+                            <th class="px-4 py-3 text-right">Walk-in Emp</th>
+                            <th class="px-4 py-3 text-right">Emp Served</th>
+                            <th class="px-4 py-3 text-right">Skipped / No-Show</th>
+                            <th class="px-4 py-3 text-right">External Sold</th>
+                            <th class="px-4 py-3 text-right">Remaining</th>
+                            <th class="px-4 py-3 text-right">External Revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody id="weekly-report-tbody" class="divide-y divide-slate-100"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+
+@section Scripts {
+<script>
+    let reportMode = 'daily';
+    let reportMealFilter = 'All';
+    const fmtMMK = n => `${Number(n || 0).toLocaleString()} MMK`;
+    const csvCell = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+    const reportData = {
+        dailyDate: '12/27/2026',
+        weekRange: 'Dec 28, 2026 - Jan 1, 2027',
+        externalPriceMMK: 6500,
+        meals: [
+            { name: 'မုန့်ဟင်းခါး', type: 'Breakfast', prepared: 18, preOrders: 12, walkInEmp: 2, empServed: 11, skippedNoShow: 2, externalSold: 2 },
+            { name: 'ကြက်သားဟင်း', type: 'Lunch', prepared: 28, preOrders: 18, walkInEmp: 3, empServed: 16, skippedNoShow: 3, externalSold: 4 }
+        ],
+        weekly: [
+            { label: 'Mon', prepared: 44, preOrders: 28, walkInEmp: 4, empServed: 30, skippedNoShow: 3, externalSold: 5 },
+            { label: 'Tue', prepared: 46, preOrders: 30, walkInEmp: 3, empServed: 31, skippedNoShow: 2, externalSold: 6 },
+            { label: 'Wed', prepared: 45, preOrders: 29, walkInEmp: 5, empServed: 32, skippedNoShow: 4, externalSold: 4 },
+            { label: 'Thu', prepared: 48, preOrders: 31, walkInEmp: 4, empServed: 33, skippedNoShow: 2, externalSold: 7 },
+            { label: 'Fri', prepared: 46, preOrders: 30, walkInEmp: 2, empServed: 28, skippedNoShow: 5, externalSold: 6 }
+        ]
+    };
+
+    function calcMealMetrics(m) {
+        const prepared = Math.max(0, Number(m.prepared || 0));
+        const preOrders = Math.max(0, Number(m.preOrders || 0));
+        const walkInEmp = Math.max(0, Number(m.walkInEmp || 0));
+        const empServed = Math.max(0, Number(m.empServed || 0));
+        const skippedNoShow = Math.max(0, Number(m.skippedNoShow || 0));
+        const externalSold = Math.max(0, Number(m.externalSold || 0));
+        const remaining = Math.max(0, prepared - empServed - externalSold);
+        const revenue = externalSold * reportData.externalPriceMMK;
+        const overAllocated = (empServed + skippedNoShow + externalSold) > prepared;
+        return { prepared, preOrders, walkInEmp, empServed, skippedNoShow, externalSold, remaining, revenue, overAllocated };
+    }
+
+    function renderReportTotalsRow(rows) {
+        const t = rows.reduce((acc, r) => {
+            acc.prepared += r.prepared; acc.preOrders += r.preOrders; acc.walkInEmp += r.walkInEmp;
+            acc.empServed += r.empServed; acc.skippedNoShow += r.skippedNoShow; acc.externalSold += r.externalSold;
+            acc.remaining += r.remaining; acc.revenue += r.revenue;
+            return acc;
+        }, { prepared: 0, preOrders: 0, walkInEmp: 0, empServed: 0, skippedNoShow: 0, externalSold: 0, remaining: 0, revenue: 0 });
+
+        return `
+            <tr class="bg-slate-50 font-bold text-slate-900 border-t-2 border-slate-200">
+                <td class="px-4 py-3">Total</td>
+                <td class="px-4 py-3 text-right">${t.prepared}</td>
+                <td class="px-4 py-3 text-right">${t.preOrders}</td>
+                <td class="px-4 py-3 text-right">${t.walkInEmp}</td>
+                <td class="px-4 py-3 text-right text-teal-700">${t.empServed}</td>
+                <td class="px-4 py-3 text-right text-amber-700">${t.skippedNoShow}</td>
+                <td class="px-4 py-3 text-right">${t.externalSold}</td>
+                <td class="px-4 py-3 text-right text-sky-700">${t.remaining}</td>
+                <td class="px-4 py-3 text-right">${fmtMMK(t.revenue)}</td>
+            </tr>
+        `;
+    }
+
+    function getActiveReportExportData() {
+        const isDaily = reportMode === 'daily';
+        const rows = isDaily
+            ? reportData.meals.filter(m => reportMealFilter === 'All' || m.type === reportMealFilter).map(m => ({ label: `${m.name} (${m.type})`, ...calcMealMetrics(m) }))
+            : reportData.weekly.map(w => ({ label: w.label, ...calcMealMetrics(w) }));
+        return { isDaily, rows };
+    }
+
+    function renderReports() {
+        const isDaily = reportMode === 'daily';
+        $('#daily-report-view').toggleClass('hidden', !isDaily);
+        $('#weekly-report-view').toggleClass('hidden', isDaily);
+        $('#report-daily-date').text(reportData.dailyDate);
+        $('#report-week-range').text(reportData.weekRange);
+
+        const dailyRows = reportData.meals
+            .filter(m => reportMealFilter === 'All' || m.type === reportMealFilter)
+            .map(m => ({ label: `${m.name} (${m.type})`, ...calcMealMetrics(m) }));
+
+        const weeklyRows = reportData.weekly.map(w => ({ label: w.label, ...calcMealMetrics(w) }));
+        const activeRows = isDaily ? dailyRows : weeklyRows;
+        const sum = activeRows.reduce((a, r) => {
+            a.prepared += r.prepared; a.served += r.empServed; a.remaining += r.remaining; a.revenue += r.revenue;
+            return a;
+        }, { prepared: 0, served: 0, remaining: 0, revenue: 0 });
+
+        $('#report-summary-kpis').html([
+            ['Prepared', sum.prepared, 'text-slate-900'],
+            ['Emp Served', sum.served, 'text-teal-700'],
+            ['Remaining', sum.remaining, 'text-sky-700'],
+            ['External Revenue', fmtMMK(sum.revenue), 'text-amber-700']
+        ].map(([l, v, c]) => `<div class="bg-white rounded-xl border border-slate-200/80 shadow-sm p-4"><div class="text-[11px] font-semibold text-slate-500">${l}</div><div class="text-xl font-extrabold mt-1 ${c}">${v}</div></div>`).join(''));
+
+        $('#daily-report-tbody').html((dailyRows.length ? dailyRows.map(r => `
+            <tr class="hover:bg-slate-50/70">
+                <td class="px-4 py-3 font-semibold mm-text">${r.label}</td>
+                <td class="px-4 py-3 text-right">${r.prepared}</td>
+                <td class="px-4 py-3 text-right">${r.preOrders}</td>
+                <td class="px-4 py-3 text-right">${r.walkInEmp}</td>
+                <td class="px-4 py-3 text-right text-teal-700 font-semibold">${r.empServed}</td>
+                <td class="px-4 py-3 text-right text-amber-700 font-semibold">${r.skippedNoShow}</td>
+                <td class="px-4 py-3 text-right">${r.externalSold}</td>
+                <td class="px-4 py-3 text-right text-sky-700 font-semibold">${r.remaining}</td>
+                <td class="px-4 py-3 text-right font-semibold">${fmtMMK(r.revenue)}</td>
+            </tr>
+        `).join('') + renderReportTotalsRow(dailyRows) : `<tr><td colspan="9" class="px-4 py-6 text-center text-slate-500">No daily report rows for ${reportMealFilter}.</td></tr>`));
+
+        const weeklyRev = weeklyRows.reduce((s, r) => s + r.revenue, 0);
+        const weeklyRem = weeklyRows.reduce((s, r) => s + r.remaining, 0);
+        $('#weekly-report-summary').text(`Total Remaining: ${weeklyRem} • Total Revenue: ${fmtMMK(weeklyRev)}`);
+
+        $('#weekly-report-tbody').html((weeklyRows.length ? weeklyRows.map(r => `
+            <tr class="hover:bg-slate-50/70">
+                <td class="px-4 py-3 font-semibold mm-text">${r.label}</td>
+                <td class="px-4 py-3 text-right">${r.prepared}</td>
+                <td class="px-4 py-3 text-right">${r.preOrders}</td>
+                <td class="px-4 py-3 text-right">${r.walkInEmp}</td>
+                <td class="px-4 py-3 text-right text-teal-700 font-semibold">${r.empServed}</td>
+                <td class="px-4 py-3 text-right text-amber-700 font-semibold">${r.skippedNoShow}</td>
+                <td class="px-4 py-3 text-right">${r.externalSold}</td>
+                <td class="px-4 py-3 text-right text-sky-700 font-semibold">${r.remaining}</td>
+                <td class="px-4 py-3 text-right font-semibold">${fmtMMK(r.revenue)}</td>
+            </tr>
+        `).join('') + renderReportTotalsRow(weeklyRows) : `<tr><td colspan="9" class="px-4 py-6 text-center text-slate-500">No weekly report data.</td></tr>`));
+    }
+
+    $(function () {
+        renderReports();
+
+        $('.mode-btn').on('click', function () {
+            reportMode = $(this).data('mode');
+            $('.mode-btn').removeClass('bg-teal-700 text-white shadow-sm').addClass('text-slate-600 hover:bg-slate-50');
+            $(this).addClass('bg-teal-700 text-white shadow-sm').removeClass('text-slate-600 hover:bg-slate-50');
+            renderReports();
+        });
+
+        $(document).on('click', '.report-meal-btn', function () {
+            reportMealFilter = $(this).data('report-meal');
+            $('.report-meal-btn').removeClass('bg-slate-900 text-white').addClass('text-slate-600 hover:bg-white');
+            $(this).addClass('bg-slate-900 text-white').removeClass('text-slate-600 hover:bg-white');
+            renderReports();
+        });
+
+        $('#export-report-excel').on('click', () => {
+            const { isDaily, rows } = getActiveReportExportData();
+            if (!rows.length) return toast('Export လုပ်ရန် report data မရှိပါ။', 'warning');
+            const headers = [isDaily ? 'Period / Dish' : 'Period / Day', 'Prepared', 'Emp Pre-orders', 'Walk-in Emp', 'Emp Served', 'Skipped / No-Show', 'External Sold', 'Remaining', 'External Revenue (MMK)'];
+            const lines = [
+                headers.map(csvCell).join(','),
+                ...rows.map(r => [r.label, r.prepared, r.preOrders, r.walkInEmp, r.empServed, r.skippedNoShow, r.externalSold, r.remaining, r.revenue].map(csvCell).join(','))
+            ];
+            const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `canteen_report_${isDaily ? 'daily' : 'weekly'}.csv`;
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            toast('Excel-compatible CSV report downloaded.');
+        });
+
+        $('#export-report-pdf').on('click', () => {
+            window.print();
+        });
+    });
+</script>
+}
